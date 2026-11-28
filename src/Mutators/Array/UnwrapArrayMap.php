@@ -25,6 +25,12 @@ class UnwrapArrayMap extends AbstractFunctionCallUnwrapMutator
     }
 
     #[\Override]
+    protected static function unwrappedArgumentIndex(): int
+    {
+        return 1;
+    }
+
+    #[\Override]
     public static function mutate(Node $node): Node
     {
         /** @var FuncCall $node */

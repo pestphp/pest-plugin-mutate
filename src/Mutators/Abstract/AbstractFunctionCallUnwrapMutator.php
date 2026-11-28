@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Pest\Mutate\Mutators\Abstract;
 
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\Variable;
@@ -30,7 +31,15 @@ abstract class AbstractFunctionCallUnwrapMutator extends AbstractMutator
             return false;
         }
 
-        return $node->name->getParts() === [static::functionName()];
+        if ($node->name->getParts() !== [static::functionName()]) {
+            return false;
+        }
+
+        if ($node->isFirstClassCallable()) {
+            return static::unwrappedArgumentIndex() === 0;
+        }
+
+        return ($node->args[static::unwrappedArgumentIndex()] ?? null) instanceof Arg;
     }
 
     public static function mutate(Node $node): Node
@@ -48,4 +57,12 @@ abstract class AbstractFunctionCallUnwrapMutator extends AbstractMutator
     }
 
     abstract public static function functionName(): string;
+
+    /**
+     * The position of the argument that replaces the call.
+     */
+    protected static function unwrappedArgumentIndex(): int
+    {
+        return 0;
+    }
 }

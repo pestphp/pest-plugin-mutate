@@ -6,6 +6,7 @@ namespace Pest\Mutate\Mutators\Laravel\Unwrap;
 
 use Pest\Mutate\Mutators\Abstract\AbstractMutator;
 use PhpParser\Node;
+use PhpParser\Node\Arg;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Name\FullyQualified;
@@ -35,6 +36,10 @@ class LaravelUnwrapStrUpper extends AbstractMutator
         }
 
         if ($node->name->name !== 'upper') { // @phpstan-ignore-line
+            return false;
+        }
+
+        if (! ($node->args[0] ?? null) instanceof Arg) {
             return false;
         }
 
