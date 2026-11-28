@@ -57,3 +57,14 @@ it('unwraps the upper function when called via helper function', function (): vo
         $a = 'foo';
         CODE);
 });
+
+it('does not unwrap the upper function without an argument', function (string $call): void {
+    mutateCode(LaravelUnwrapStrUpper::class, <<<CODE
+        <?php
+
+        \$a = {$call};
+        CODE);
+})->with([
+    'no arguments' => ['Illuminate\Support\Str::upper()'],
+    'first-class callable' => ['Illuminate\Support\Str::upper(...)'],
+])->throws(Exception::class, 'No mutation performed');

@@ -1,7 +1,12 @@
 <?php
 
 declare(strict_types=1);
+use Pest\Mutate\Mutators\Array\UnwrapArrayMap;
 use Pest\Mutate\Mutators\String\UnwrapChop;
+use Pest\Mutate\Mutators\String\UnwrapMd5;
+use Pest\Mutate\Mutators\String\UnwrapStrIreplace;
+use Pest\Mutate\Mutators\String\UnwrapStrReplace;
+use Pest\Mutate\Mutators\String\UnwrapTrim;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\Name;
 
@@ -17,3 +22,19 @@ it('can not mutate non function call nodes', function (): void {
     expect(UnwrapChop::can(new Attribute(new Name('chop'))))
         ->toBeFalse();
 });
+
+it('does not unwrap calls without the argument to unwrap', function (string $mutator, string $call): void {
+    mutateCode($mutator, <<<CODE
+        <?php
+
+        \$a = {$call};
+        CODE);
+})->with([
+    'no arguments' => [UnwrapMd5::class, 'md5()'],
+    'partial application placeholder' => [UnwrapTrim::class, "trim(?, 'x')"],
+    'array_map first-class callable' => [UnwrapArrayMap::class, 'array_map(...)'],
+    'array_map without the array' => [UnwrapArrayMap::class, 'array_map($callback)'],
+    'str_replace first-class callable' => [UnwrapStrReplace::class, 'str_replace(...)'],
+    'str_replace without the subject' => [UnwrapStrReplace::class, "str_replace('a', 'b')"],
+    'str_ireplace first-class callable' => [UnwrapStrIreplace::class, 'str_ireplace(...)'],
+])->throws(Exception::class, 'No mutation performed');

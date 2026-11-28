@@ -25,6 +25,12 @@ class UnwrapStrReplace extends AbstractFunctionCallUnwrapMutator
     }
 
     #[\Override]
+    protected static function unwrappedArgumentIndex(): int
+    {
+        return 2;
+    }
+
+    #[\Override]
     public static function mutate(Node $node): Node
     {
         /** @var FuncCall $node */
