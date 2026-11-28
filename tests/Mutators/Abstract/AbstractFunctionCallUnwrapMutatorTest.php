@@ -7,6 +7,7 @@ use Pest\Mutate\Mutators\String\UnwrapMd5;
 use Pest\Mutate\Mutators\String\UnwrapStrIreplace;
 use Pest\Mutate\Mutators\String\UnwrapStrReplace;
 use Pest\Mutate\Mutators\String\UnwrapTrim;
+use PhpParser\Node\ArgPlaceholder;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\Name;
 
@@ -31,10 +32,18 @@ it('does not unwrap calls without the argument to unwrap', function (string $mut
         CODE);
 })->with([
     'no arguments' => [UnwrapMd5::class, 'md5()'],
-    'partial application placeholder' => [UnwrapTrim::class, "trim(?, 'x')"],
     'array_map first-class callable' => [UnwrapArrayMap::class, 'array_map(...)'],
     'array_map without the array' => [UnwrapArrayMap::class, 'array_map($callback)'],
     'str_replace first-class callable' => [UnwrapStrReplace::class, 'str_replace(...)'],
     'str_replace without the subject' => [UnwrapStrReplace::class, "str_replace('a', 'b')"],
     'str_ireplace first-class callable' => [UnwrapStrIreplace::class, 'str_ireplace(...)'],
 ])->throws(Exception::class, 'No mutation performed');
+
+it('does not unwrap partial function application placeholders', function (): void {
+    mutateCode(UnwrapTrim::class, <<<'CODE'
+        <?php
+
+        $a = trim(?, 'x');
+        CODE);
+})->skip(! class_exists(ArgPlaceholder::class), 'Partial function application needs nikic/php-parser 5.9')
+    ->throws(Exception::class, 'No mutation performed');
