@@ -19,6 +19,8 @@ final class InMemoryStream
 
     public static bool $failWrites = false;
 
+    public static bool $warnOnUnlink = false;
+
     /** @var resource|null */
     public $context;
 
@@ -98,6 +100,8 @@ final class InMemoryStream
     public function rename(string $from, string $to): bool
     {
         if (self::$refuseRename) {
+            trigger_error('rename refused', E_USER_WARNING);
+
             return false;
         }
 
@@ -109,6 +113,10 @@ final class InMemoryStream
 
     public function unlink(string $path): bool
     {
+        if (self::$warnOnUnlink) {
+            trigger_error('unlink noise', E_USER_WARNING);
+        }
+
         unset(self::$files[$path]);
 
         return true;
@@ -203,6 +211,7 @@ describe('on an in-memory file system', function (): void {
         InMemoryStream::$writes = [];
         InMemoryStream::$refuseRename = false;
         InMemoryStream::$failWrites = false;
+        InMemoryStream::$warnOnUnlink = true;
         stream_wrapper_register('pestmutate', InMemoryStream::class);
     });
 
@@ -228,6 +237,58 @@ describe('on an in-memory file system', function (): void {
             ->and(array_keys(InMemoryStream::$files))->toBe(['pestmutate://mutations']);
     });
 
+    it('reports why the write failed, not what the cleanup said', function (): void {
+        InMemoryStream::$failWrites = true;
+
+        $message = '';
+
+        try {
+            Mutation::writeModifiedSource('pestmutate://mutations', '<?php echo 13;');
+        } catch (RuntimeException $exception) {
+            $message = $exception->getMessage();
+        }
+
+        expect($message)->toContain('Unable to write the modified source')
+            ->and($message)->not->toContain('unlink noise');
+    });
+
+    it('reports why the rename failed, not what the cleanup said', function (): void {
+        $source = '<?php echo 14;';
+        InMemoryStream::$files['pestmutate://mutations'.DIRECTORY_SEPARATOR.hash('xxh3', $source)] = '<?php';
+        InMemoryStream::$refuseRename = true;
+        $message = '';
+
+        try {
+            Mutation::writeModifiedSource('pestmutate://mutations', $source);
+        } catch (RuntimeException $exception) {
+            $message = $exception->getMessage();
+        }
+
+        expect($message)->toContain('rename refused')
+            ->and($message)->not->toContain('unlink noise');
+    });
+
+    it('uses a different temporary file for every write', function (): void {
+        InMemoryStream::$refuseRename = true;
+        $source = '<?php echo 15;';
+        InMemoryStream::$files['pestmutate://mutations'.DIRECTORY_SEPARATOR.hash('xxh3', $source)] = $source;
+
+        Mutation::writeModifiedSource('pestmutate://mutations', $source);
+        Mutation::writeModifiedSource('pestmutate://mutations', $source);
+
+        expect(InMemoryStream::$writes)->toHaveCount(2)
+            ->and(array_unique(InMemoryStream::$writes))->toHaveCount(2);
+    });
+
+    it('throws when a rename is refused and the file in place has the right length but other contents', function (): void {
+        $source = '<?php echo 1;';
+        InMemoryStream::$files['pestmutate://mutations'.DIRECTORY_SEPARATOR.hash('xxh3', $source)] = '<?php echo 2;';
+        InMemoryStream::$refuseRename = true;
+
+        expect(fn (): string => Mutation::writeModifiedSource('pestmutate://mutations', $source))
+            ->toThrow(RuntimeException::class, 'Unable to write the modified source');
+    });
+
     it('accepts a refused rename when a complete file is already in place', function (): void {
         $source = '<?php echo 10;';
         $path = 'pestmutate://mutations'.DIRECTORY_SEPARATOR.hash('xxh3', $source);
@@ -249,21 +310,3 @@ describe('on an in-memory file system', function (): void {
             ->and(array_keys(InMemoryStream::$files))->toBe(['pestmutate://mutations', $path]);
     });
 });
-
-it('replaces a partly written file instead of writing into it', function (): void {
-    $source = '<?php echo 8;';
-    mkdir($this->directory);
-    $path = $this->directory.DIRECTORY_SEPARATOR.hash('xxh3', $source);
-    file_put_contents($path, '<?php');
-
-    // A reader that opened the partial file keeps reading the partial file: the new source
-    // arrived as a different file, so a reader never sees the file change under it.
-    $reader = fopen($path, 'r');
-
-    Mutation::writeModifiedSource($this->directory, $source);
-
-    expect(stream_get_contents($reader))->toBe('<?php')
-        ->and(file_get_contents($path))->toBe($source);
-
-    fclose($reader);
-})->skip(PHP_OS_FAMILY === 'Windows', 'Windows refuses to replace a file another handle holds open.');

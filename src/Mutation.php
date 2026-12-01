@@ -110,12 +110,17 @@ class Mutation
             $temporaryPath = $path.'.'.bin2hex(random_bytes(6)).'.tmp';
 
             if (file_put_contents($temporaryPath, $modifiedSource) === false) {
+                // Read before the cleanup: a warning from unlink() replaces it.
+                $failure = $reason;
+
                 @unlink($temporaryPath);
 
-                throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $temporaryPath, $reason));
+                throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $temporaryPath, $failure));
             }
 
             if (! rename($temporaryPath, $path)) {
+                $failure = $reason;
+
                 // On Windows a rename onto a file another run holds open fails, and a complete
                 // file of the same name already holds the same source.
                 $complete = is_file($path) && hash_file('xxh3', $path) === basename($path);
@@ -123,7 +128,7 @@ class Mutation
                 @unlink($temporaryPath);
 
                 if (! $complete) {
-                    throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $path, $reason));
+                    throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $path, $failure));
                 }
             }
         } finally {
