@@ -83,7 +83,9 @@ class Mutation
 
     /**
      * Writes the modified source into the given directory, creating the directory when it is
-     * missing, and returns the path of the written file. A failed create or write throws:
+     * missing, and returns the path of the written file. The source is written to a temporary
+     * file in the same directory and renamed into place, so a reader never sees a partly written
+     * file. A failed create, write or rename throws:
      * a mutation whose source was never written cannot be applied, and the run would still
      * count it as tested.
      */
@@ -103,8 +105,26 @@ class Mutation
                 throw new RuntimeException(sprintf('Unable to create the mutations directory [%s]: %s', $directory, $reason));
             }
 
-            if (file_put_contents($path, $modifiedSource) === false) {
-                throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $path, $reason));
+            // Written to a file of its own in the same directory and renamed into place, so a
+            // concurrent run that finds the path never reads a partly written file.
+            $temporaryPath = $path.'.'.bin2hex(random_bytes(6)).'.tmp';
+
+            if (file_put_contents($temporaryPath, $modifiedSource) === false) {
+                @unlink($temporaryPath);
+
+                throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $temporaryPath, $reason));
+            }
+
+            if (! rename($temporaryPath, $path)) {
+                // On Windows a rename onto a file another run holds open fails, and a complete
+                // file of the same name already holds the same source.
+                $complete = is_file($path) && hash_file('xxh3', $path) === basename($path);
+
+                @unlink($temporaryPath);
+
+                if (! $complete) {
+                    throw new RuntimeException(sprintf('Unable to write the modified source to [%s]: %s', $path, $reason));
+                }
             }
         } finally {
             restore_error_handler();
