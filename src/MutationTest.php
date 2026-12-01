@@ -95,7 +95,7 @@ class MutationTest
                 '--filter="'.implode('|', $filters).'"',
             ],
             env: $envs,
-            timeout: $this->calculateTimeout(),
+            timeout: $this->calculateTimeout($configuration),
         );
 
         $this->start = microtime(true);
@@ -107,12 +107,17 @@ class MutationTest
         return true;
     }
 
-    private function calculateTimeout(): int
+    private function calculateTimeout(Configuration $configuration): int
     {
         /** @var TelemetryRepository $telemetryRepository */
         $telemetryRepository = Container::getInstance()->get(TelemetryRepository::class);
 
         $initialTestSuiteDuration = $telemetryRepository->getInitialTestSuiteDuration();
+
+        // in parallel, each mutation shares the machine with the other processes and runs slower
+        if ($configuration->parallel) {
+            $initialTestSuiteDuration *= $configuration->processes;
+        }
 
         return (int) ($initialTestSuiteDuration + max(5, $initialTestSuiteDuration * 0.2));
     }
