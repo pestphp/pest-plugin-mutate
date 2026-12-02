@@ -25,6 +25,7 @@
     ],
     "require": {
         "php": "^8.4",
+        "fidry/cpu-core-counter": "^1.4.1",
         "nikic/php-parser": "^5.8.0",
         "pestphp/pest-plugin": "^5.0.0",
         "phpunit/php-code-coverage": "^14.3.0",

@@ -288,7 +288,9 @@ class MutationTestRunner implements MutationTestRunnerContract
         }
 
         while (! $this->stop && array_filter($this->runningTests, fn (?MutationTest $process): bool => $process instanceof MutationTest) !== []) {
-            $this->checkRunningTestsHaveFinished();
+            if (! $this->checkRunningTestsHaveFinished()) {
+                usleep(1000); // @pest-arch-ignore-line
+            }
         }
     }
 
