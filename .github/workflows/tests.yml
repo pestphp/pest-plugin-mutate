@@ -5,6 +5,10 @@ on: ['push', 'pull_request']
 permissions:
   contents: read
 
+env:
+  # pest requires this package, so Composer must know which version the checkout is
+  COMPOSER_ROOT_VERSION: 5.x-dev
+
 jobs:
   ci:
     runs-on: ${{ matrix.os }}
