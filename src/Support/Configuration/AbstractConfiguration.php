@@ -8,6 +8,7 @@ use Pest\Mutate\Contracts\Configuration as ConfigurationContract;
 use Pest\Mutate\Contracts\Mutator;
 use Pest\Mutate\Contracts\MutatorSet;
 use Pest\Mutate\Exceptions\InvalidMutatorException;
+use Pest\Mutate\Mutators;
 
 abstract class AbstractConfiguration implements ConfigurationContract
 {
@@ -246,7 +247,7 @@ abstract class AbstractConfiguration implements ConfigurationContract
             function (string $mutator): string {
                 $constant = strtoupper((string) preg_replace('/(?<!^)[A-Z]/', '_$0', $mutator));
 
-                return (string) (defined('Pest\\Mutate\\Mutators::'.$constant) ? constant('Pest\\Mutate\\Mutators::'.$constant) : $mutator); // @phpstan-ignore-line
+                return (string) (defined(Mutators::class.'::'.$constant) ? Mutators::{$constant} : $mutator);
             },
             $mutators
         );
