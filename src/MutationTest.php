@@ -11,6 +11,8 @@ use Pest\Mutate\Repositories\TelemetryRepository;
 use Pest\Mutate\Support\Configuration\Configuration;
 use Pest\Mutate\Support\MutationTestResult;
 use Pest\Support\Container;
+use PHPUnit\Util\Sanitizer;
+use RuntimeException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
@@ -51,16 +53,27 @@ class MutationTest
     {
         // TODO: we should pass the tests to run in another way, maybe via cache, mutation or env variable
         $methodsByClass = [];
+        $hasDatasets = false;
         foreach (range($this->mutation->startLine, $this->mutation->endLine) as $lineNumber) {
             foreach ($coveredLines[$this->mutation->file->getRealPath()][$lineNumber] ?? [] as $test) {
-                if (preg_match('/^([^:#]*\\\\[a-zA-Z0-9]*)::(__pest_evaluable_)?([^#]*)"?/', $test, $matches) !== 1) {
+                [$methodId, $dataset] = array_pad(explode('#', $test, 2), 2, null);
+                if (preg_match('/^([^:#]*\\\\[a-zA-Z0-9]*)::(__pest_evaluable_)?([^#]*)"?/', $methodId, $matches) !== 1) {
                     continue;
                 }
 
+                $suffix = '';
+                if ($dataset !== null) {
+                    $hasDatasets = true;
+                    $datasetName = (string) (int) $dataset === $dataset
+                        ? '#'.$dataset
+                        : '"'.Sanitizer::sanitizeControlCharacters($dataset).'"';
+                    $suffix = preg_quote(' with data set '.$datasetName, '"');
+                }
+
                 if ($matches[2] === '__pest_evaluable_') {
-                    $methodsByClass[preg_quote((string) preg_replace('/^P\\\\/', '', $matches[1]), '"')][] = str_replace(['__', '_'], ['.{1,2}', '.'], $matches[3]);
+                    $methodsByClass[preg_quote((string) preg_replace('/^P\\\\/', '', $matches[1]), '"')][] = str_replace(['__', '_'], ['.{1,2}', '.'], $matches[3]).$suffix;
                 } else {
-                    $methodsByClass[preg_quote($matches[1], '"')][] = $matches[3];
+                    $methodsByClass[preg_quote($matches[1], '"')][] = preg_quote($matches[3], '"').$suffix;
                 }
             }
         }
@@ -92,7 +105,7 @@ class MutationTest
             command: [
                 ...$filteredArguments,
                 '--bail',
-                ...$this->filterArguments($methodsByClass),
+                ...$this->filterArguments($methodsByClass, $hasDatasets),
             ],
             env: $envs,
             timeout: $this->calculateTimeout(),
@@ -111,23 +124,25 @@ class MutationTest
      * @param  array<string, array<int, string>>  $methodsByClass
      * @return array<int, string>
      */
-    private function filterArguments(array $methodsByClass): array
+    private function filterArguments(array $methodsByClass, bool $hasDatasets): array
     {
         $testsOfEachClass = [];
         foreach ($methodsByClass as $class => $methods) {
             $testsOfEachClass[] = $class.'::(?:'.implode('|', array_unique($methods)).')';
         }
 
-        foreach ([
-            '"^(?:'.implode('|', $testsOfEachClass).')(?: with data set .*)?$"',
-            '"^(?:'.implode('|', array_keys($methodsByClass)).')::"',
-        ] as $filter) {
-            if (@preg_match($filter, '') !== false) {
-                return ['--filter='.$filter];
-            }
+        $filter = '"^(?:'.implode('|', $testsOfEachClass).')$"';
+        if (@preg_match($filter, '') !== false) {
+            return ['--filter='.$filter];
         }
 
-        return [];
+        if ($hasDatasets) {
+            throw new RuntimeException('The mutant filter exceeds the regular expression limit and cannot preserve the selected datasets.');
+        }
+
+        $filter = '"^(?:'.implode('|', array_keys($methodsByClass)).')::"';
+
+        return @preg_match($filter, '') !== false ? ['--filter='.$filter] : [];
     }
 
     /**
