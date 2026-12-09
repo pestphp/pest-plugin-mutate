@@ -36,9 +36,16 @@ class FileFinder
         $dirs = [];
         $files = [];
         foreach ($paths as $path) {
-            if (! str_starts_with($path, DIRECTORY_SEPARATOR)) {
+            if (! self::isAbsolutePath($path)) {
                 $path = getcwd().DIRECTORY_SEPARATOR.$path;
             }
+
+            if (str_contains($path, '*')) {
+                $dirs = [...$dirs, ...(glob($path, GLOB_ONLYDIR) ?: [])];
+
+                continue;
+            }
+
             if (is_dir($path)) {
                 $dirs[] = $path;
             } elseif (is_file($path)) {
@@ -48,6 +55,18 @@ class FileFinder
         }
 
         return ['directories' => $dirs, 'files' => $files];
+    }
+
+    private static function isAbsolutePath(string $path): bool
+    {
+        if (str_starts_with($path, '/') || str_starts_with($path, '\\')) {
+            return true;
+        }
+
+        return strlen($path) >= 3
+            && ctype_alpha($path[0])
+            && $path[1] === ':'
+            && ($path[2] === '/' || $path[2] === '\\');
     }
 
     /**
