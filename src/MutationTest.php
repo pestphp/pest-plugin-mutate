@@ -24,7 +24,21 @@ class MutationTest
 
     private Process $process;
 
+    private string $eventsPath;
+
     public function __construct(public readonly Mutation $mutation) {}
+
+    /**
+     * A run that stops early leaves children it never reads the logs of.
+     */
+    public function __destruct()
+    {
+        if (isset($this->eventsPath) && is_file($this->eventsPath)) {
+            $this->process->stop(0);
+
+            unlink($this->eventsPath);
+        }
+    }
 
     public function getId(): string
     {
@@ -84,13 +98,13 @@ class MutationTest
             $envs['LARAVEL_PARALLEL_TESTING'] = '1';
         }
 
-        // remove coverage arguments from the original arguments
-        $filteredArguments = array_filter($originalArguments, fn (string $argument): bool => ! str_starts_with($argument, '--coverage'));
+        $this->eventsPath = sys_get_temp_dir().DIRECTORY_SEPARATOR.'pest-mutate-events-'.bin2hex(random_bytes(8));
 
         // TODO: filter arguments to remove unnecessary stuff (Teamcity, Coverage, etc.)
         $process = new Process(
             command: [
-                ...$filteredArguments,
+                ...$this->childArguments($originalArguments),
+                '--log-events-text='.$this->eventsPath,
                 '--bail',
                 '--filter="'.implode('|', $filters).'"',
             ],
@@ -105,6 +119,65 @@ class MutationTest
         $this->process = $process;
 
         return true;
+    }
+
+    /**
+     * The run's arguments without what a mutant's run cannot carry: coverage options; the run's own events log, as
+     * each mutant writes its own; `--with-telemetry`, which prefixes each line of that log; and `-p`, with its
+     * `--processes`, as ParaTest cannot write an events log.
+     *
+     * @param  array<int, string>  $originalArguments
+     * @return array<int, string>
+     */
+    private function childArguments(array $originalArguments): array
+    {
+        $arguments = [];
+        $isValue = false;
+        $isParallel = in_array('-p', $originalArguments, true);
+
+        foreach ($originalArguments as $argument) {
+            if ($isValue) {
+                $isValue = false;
+
+                continue;
+            }
+
+            if ($argument === '--log-events-text' || ($isParallel && $argument === '--processes')) {
+                $isValue = true;
+
+                continue;
+            }
+
+            if (str_starts_with($argument, '--coverage') || str_starts_with($argument, '--log-events-text=')) {
+                continue;
+            }
+
+            if ($argument === '--with-telemetry' || ($isParallel && ($argument === '-p' || str_starts_with($argument, '--processes=')))) {
+                continue;
+            }
+
+            $arguments[] = $argument;
+        }
+
+        return $arguments;
+    }
+
+    /**
+     * Whether the child got as far as preparing a test. A child that did not, for example one that rejected an
+     * option, selected no test or failed while the suite loaded, says nothing about the mutation. PHPUnit writes
+     * each event as it happens, so the log is there for a child that was stopped too. Removes the log.
+     */
+    private function ranATest(): bool
+    {
+        if (! is_file($this->eventsPath)) {
+            return false;
+        }
+
+        $events = (string) file_get_contents($this->eventsPath);
+
+        unlink($this->eventsPath);
+
+        return preg_match('/^Test Preparation Started \(/m', $events) === 1;
     }
 
     private function calculateTimeout(): int
@@ -126,16 +199,24 @@ class MutationTest
                 return false;
             }
         } catch (ProcessTimedOutException) {
-            $this->updateResult(MutationTestResult::Timeout);
+            if ($this->ranATest()) {
+                $this->updateResult(MutationTestResult::Timeout);
 
-            Facade::instance()->emitter()->mutationTimedOut($this);
+                Facade::instance()->emitter()->mutationTimedOut($this);
+            } else {
+                $this->updateResult(MutationTestResult::Untested);
+
+                Facade::instance()->emitter()->mutationEscaped($this);
+            }
 
             $this->finish = microtime(true);
 
             return true;
         }
 
-        if ($this->process->isSuccessful()) {
+        $ranATest = $this->ranATest();
+
+        if ($this->process->isSuccessful() || ! $ranATest) {
             $this->updateResult(MutationTestResult::Untested);
 
             Facade::instance()->emitter()->mutationEscaped($this);
