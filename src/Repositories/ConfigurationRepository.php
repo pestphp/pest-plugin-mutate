@@ -100,7 +100,7 @@ class ConfigurationRepository
             mutators: array_diff($config['mutators'] ?? DefaultSet::mutators(), $config['excluded_mutators'] ?? []),
             classes: $config['classes'] ?? [],
             parallel: $parallel,
-            processes: $parallel ? ($config['processes'] ?? (new CpuCoreCounter)->getCount()) : 1,
+            processes: $parallel ? ($config['processes'] ?? (new CpuCoreCounter)->getAvailableForParallelisation(reservedCpus: 1)->availableCpus) : 1,
             profile: $config['profile'] ?? false,
             minScore: $config['min_score'] ?? null,
             ignoreMinScoreOnZeroMutations: $config['ignore_min_score_on_zero_mutations'] ?? false,
