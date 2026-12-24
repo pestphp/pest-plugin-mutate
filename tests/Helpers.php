@@ -18,10 +18,16 @@ function mutationTestOutput(string $fixture): string
     $process = new Process(
         ['php', 'vendor/bin/pest', 'tests/.tests/'.$fixture, '--mutate'],
         dirname(__DIR__),
-        ['COLUMNS' => 80, 'XDEBUG_MODE' => 'coverage', 'PEST_PLUGIN_INTERNAL_TEST_SUITE' => 1],
+        ['COLUMNS' => 80, 'XDEBUG_MODE' => 'coverage', 'PEST_PLUGIN_INTERNAL_TEST_SUITE' => 1, 'PARATEST' => false],
     );
 
+    // the runs share one coverage file, so parallel workers have to take turns
+    $lock = fopen(sys_get_temp_dir().'/pest-mutate-visual.lock', 'c');
+    flock($lock, LOCK_EX);
+
     $process->run();
+
+    fclose($lock);
 
     return (string) preg_replace([
         '#\x1b[[][^A-Za-z]*[A-Za-z]#', // colors

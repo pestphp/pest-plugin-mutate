@@ -40,8 +40,10 @@ use Pest\Mutate\Support\Printers\DefaultPrinter;
 use Pest\Mutate\Support\StreamWrapper;
 use Pest\Plugins\Concerns\HandleArguments;
 use Pest\Plugins\Parallel;
+use Pest\Plugins\Shard;
 use Pest\Support\Container;
 use Pest\Support\Coverage;
+use Pest\TestSuite;
 use Psr\SimpleCache\CacheInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -57,6 +59,8 @@ class Mutate implements AddsOutput, Bootable, HandlesArguments
     final public const string ENV_MUTATION_TESTING = 'PEST_MUTATION_TESTING';
 
     final public const string ENV_MUTATION_FILE = 'PEST_MUTATION_FILE';
+
+    final public const string SHARDS_FILE = 'mutation-shards.json';
 
     /**
      * The Kernel bootstrappers.
@@ -122,8 +126,16 @@ class Mutate implements AddsOutput, Bootable, HandlesArguments
             throw new InvalidOption('Mutation testing requires code coverage to be enabled. You can find more about code coverage in the Pest documentation.');
         }
 
+        if ($this->hasArgument('--shard', $arguments)) {
+            $this->ensureShardUnitsExist();
+        }
+
         $mutationTestRunner->enable();
         $this->ensurePrinterIsRegistered();
+
+        // Mutation time does not correlate with test time, so sharded mutation runs get
+        // their own timings file rather than sharing the one regular runs write.
+        Shard::useTimingsFile(self::SHARDS_FILE);
 
         $coverageRequired = array_filter($arguments, fn (string $argument): bool => str_starts_with($argument, '--coverage')) !== [];
         if ($coverageRequired) {
@@ -191,6 +203,21 @@ class Mutate implements AddsOutput, Bootable, HandlesArguments
         }
 
         return $mutationTestRunner->run();
+    }
+
+    /**
+     * Without recorded units, Pest splits the test classes instead, and every shard
+     * mutates every file while running only a part of the tests covering it.
+     */
+    private function ensureShardUnitsExist(): void
+    {
+        $testSuite = TestSuite::getInstance();
+
+        $path = implode(DIRECTORY_SEPARATOR, [$testSuite->testPath, '.pest', self::SHARDS_FILE]);
+
+        if (! file_exists($testSuite->rootPath.DIRECTORY_SEPARATOR.$path)) {
+            throw new InvalidOption(sprintf('Sharded mutation testing requires the [%s] file. Generate it with [--mutate --update-shards].', $path));
+        }
     }
 
     private function ensurePrinterIsRegistered(): void
