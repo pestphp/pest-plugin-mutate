@@ -63,7 +63,7 @@ class MutationTest
                     continue;
                 }
 
-                $coveringTestClasses[] = $this->testClass($test);
+                $coveringTestClasses[] = self::testClass($test);
 
                 if ($matches[2] === '__pest_evaluable_') {
                     $filters[] = $matches[1].'::(.*)'.str_replace(['__', '_'], ['.{1,2}', '.'], $matches[3]);
@@ -172,7 +172,7 @@ class MutationTest
      * `--filter` pattern needs. Sharding matches against the fully qualified names
      * `--list-tests` reports, so it needs the whole thing, minus Pest's `P\` prefix.
      */
-    private function testClass(string $test): string
+    public static function testClass(string $test): string
     {
         $separator = strpos($test, '::');
 
