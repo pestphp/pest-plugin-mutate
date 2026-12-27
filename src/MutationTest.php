@@ -20,12 +20,11 @@ class MutationTest
     private MutationTestResult $result = MutationTestResult::None;
 
     /**
-     * Widenings already reported, so a class that had to collapse says so once per
-     * process rather than once per mutation in it.
+     * The notices about widened filters this run has given, each once.
      *
      * @var array<string, true>
      */
-    private static array $reportedWidenings = [];
+    private static array $filterNotices = [];
 
     private ?float $start = null;
 
@@ -96,20 +95,13 @@ class MutationTest
         // remove coverage arguments from the original arguments
         $filteredArguments = array_filter($originalArguments, fn (string $argument): bool => ! str_starts_with($argument, '--coverage'));
 
-        // A fragment per covering test, joined into ONE argv element, runs past the
-        // kernel's per-element cap on a widely-covered class — see FilterArgument.
         $filter = FilterArgument::for(array_values($filters));
-
         $notice = $filter->notice();
 
-        if ($notice !== null) {
-            $key = implode(',', array_keys($filter->widened));
+        if ($notice !== null && ! isset(self::$filterNotices[$notice])) {
+            self::$filterNotices[$notice] = true;
 
-            if (! isset(self::$reportedWidenings[$key])) {
-                self::$reportedWidenings[$key] = true;
-
-                fwrite(STDERR, $notice.PHP_EOL);
-            }
+            fwrite(STDERR, $notice.PHP_EOL);
         }
 
         // TODO: filter arguments to remove unnecessary stuff (Teamcity, Coverage, etc.)
@@ -117,7 +109,7 @@ class MutationTest
             command: [
                 ...$filteredArguments,
                 '--bail',
-                $filter->argument,
+                ...($filter->argument === null ? [] : [$filter->argument]),
             ],
             env: $envs,
             timeout: $this->calculateTimeout(),

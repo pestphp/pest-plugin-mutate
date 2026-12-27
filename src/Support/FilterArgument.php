@@ -4,67 +4,58 @@ declare(strict_types=1);
 
 namespace Pest\Mutate\Support;
 
-use RuntimeException;
-
 /**
- * The single `--filter=` argv element handed to a mutant's child process.
+ * The `--filter` argument handed to a mutant's child process: one regular expression that names the covering tests.
  *
- * One fragment per covering test, joined with `|`, is correct and unbounded — and on a
- * class that most of a suite reaches it runs past the kernel's cap on ONE argv element.
- * Linux caps it at MAX_ARG_STRLEN = PAGE_SIZE * 32 (include/uapi/linux/binfmts.h), which
- * is 131072 bytes on x86_64 and is not tunable: `ulimit -s` moves the total ARG_MAX, never
- * the per-element cap. The child then dies with `posix_spawn() failed: Argument list too
- * long` before it runs a single test, so every mutation in that class is lost.
+ * Two limits cut off a filter that names very many tests:
  *
- * macOS has no per-argument cap, which is why this reproduces only on Linux — typically in
- * CI, on the run whose numbers people actually publish.
+ *  - Linux takes at most 131072 bytes for a single argument (MAX_ARG_STRLEN). Past it the child does not start, and
+ *    the run ends with `posix_spawn() failed: Argument list too long`.
+ *  - PCRE compiles a pattern to at most 64 KB, which some 32 KB of test names reach. PHPUnit selects no test for a
+ *    filter that does not compile, so the child fails with "No tests found." and the mutant counts as tested although
+ *    nothing ran against it.
  *
- * Two encodings, applied in that order:
+ * So the filter is built in the longest form that fits:
  *
- *  1. FACTOR the class prefix. `Cls::(.*)a|Cls::(.*)b` becomes `Cls::(.*)(a|b)`. Lossless:
- *     both forms select exactly the same tests, and it is about 28% shorter on a real
- *     suite. The inner parentheses are load-bearing — without them the alternation binds
- *     to the whole pattern instead of the tail, and the filter selects far more than it
- *     was asked for.
+ *  1. The tests of a class share its prefix: `Cls::(.*)a|Cls::(.*)b` becomes `Cls::(.*)(a|b)`, which selects the same
+ *     tests. The inner parentheses keep the alternation from binding to the whole pattern.
+ *  2. Classes collapse to their bare `Cls::` prefix, the heaviest first and as few as needed.
+ *  3. Without a form that fits there is no filter, and the whole suite runs against the mutant.
  *
- *  2. If it still does not fit, COLLAPSE a class to its bare `Cls::` prefix, largest
- *     contributor first, stopping the moment it fits. That is a strict SUPERSET of the
- *     original selection, which is exactly why it is safe here: widening can only run MORE
- *     tests, so it can never turn a killed mutant into a survivor.
- *
- * That safety argument has one precondition and it is not decorative: it holds only while
- * the ordinary suite is green. A test already failing for unrelated reasons counts as a
- * kill, so a widened filter can inherit an unrelated red — the same fabrication class as
- * running mutation in parallel.
- *
- * A widening is therefore never silent: `widened` names every class and how many extra
- * tests it now selects, so the caller can say so. A filter that quietly widened would make
- * the score certify more than the run measured.
+ * The last two select a superset of the covering tests. That cannot turn a killed mutant into a survivor, and it
+ * cannot make up a kill either as long as the suite itself is green.
  *
  * @see https://github.com/pestphp/pest/issues/1771
  */
 final readonly class FilterArgument
 {
     /**
-     * Byte budget for the single `--filter=` argv element.
-     *
-     * 96 KiB rather than the kernel's full 131072: the cap is per element and a suite only
-     * grows, so a filter sized to the exact limit is one new test away from failing again.
+     * Byte budget for the argument, well below what Linux takes.
      */
     public const int BUDGET_BYTES = 98304;
 
     /**
-     * @param  array<string, int>  $widened  class => how many extra tests it now selects
+     * PCRE needs at most four bytes for a character of such a pattern, so a shorter one always compiles. PHP keeps the
+     * patterns it has compiled, and most filters of a run are short, so those are not tried.
+     */
+    private const int ALWAYS_COMPILES_BYTES = 16000;
+
+    /**
+     * Holds the fragments whose shape is not recognized. They stay as they are.
+     */
+    private const string UNRECOGNIZED = "\0unrecognized";
+
+    /**
+     * @param  ?string  $argument  null when the whole suite has to run
+     * @param  array<string, int>  $widened  collapsed class => the number of its covering tests
      */
     private function __construct(
-        public string $argument,
+        public ?string $argument,
         public array $widened,
     ) {}
 
     /**
      * @param  list<string>  $filters  one regex fragment per covering test
-     *
-     * @throws RuntimeException when even a fully collapsed filter does not fit
      */
     public static function for(array $filters, int $budget = self::BUDGET_BYTES): self
     {
@@ -72,113 +63,97 @@ final readonly class FilterArgument
         $byClass = [];
 
         foreach ($filters as $filter) {
-            // A fragment whose shape is not recognised is kept verbatim under a reserved
-            // key. If the shape upstream builds ever changes, this degrades to today's
-            // behaviour rather than silently dropping a selection.
-            if (preg_match('/^([A-Za-z0-9_]+)::\(\.\*\)(.*)$/s', $filter, $matches) === 1) {
+            // The class comes with or without its namespace, whose separators may be quoted.
+            if (preg_match('/^([\w\\\\\x80-\xff]+)::\(\.\*\)(.*)$/s', $filter, $matches) === 1) {
                 $byClass[$matches[1]][] = $matches[2];
-
-                continue;
+            } else {
+                $byClass[self::UNRECOGNIZED][] = $filter;
             }
-
-            $byClass["\0raw"][] = $filter;
         }
 
-        /** @var array<string, true> $collapsed */
-        $collapsed = [];
+        $byClass = array_map(static fn (array $tails): array => array_values(array_unique($tails)), $byClass);
+        $argument = self::render($byClass, []);
 
-        $render = static function () use (&$byClass, &$collapsed): string {
-            $parts = [];
-
-            /**
-             * @var string $class
-             * @var list<string> $tails
-             */
-            foreach ($byClass as $class => $tails) {
-                if ($class === "\0raw") {
-                    foreach ($tails as $tail) {
-                        $parts[] = $tail;
-                    }
-
-                    continue;
-                }
-
-                if (isset($collapsed[$class])) {
-                    $parts[] = $class.'::';
-
-                    continue;
-                }
-
-                $parts[] = $class.'::(.*)('.implode('|', array_unique($tails)).')';
-            }
-
-            return '--filter="'.implode('|', $parts).'"';
-        };
-
-        $argument = $render();
-
-        if (strlen($argument) <= $budget) {
+        if (self::fits($argument, $budget)) {
             return new self($argument, []);
         }
 
-        // Heaviest class first, so the fewest collapses buy the most room.
-        /** @var array<string, int> $weights */
-        $weights = [];
-
-        foreach ($byClass as $class => $tails) {
-            if ($class !== "\0raw") {
-                $weights[$class] = strlen(implode('|', array_unique($tails)));
-            }
-        }
-
+        $weights = array_map(static fn (array $tails): int => strlen(implode('|', $tails)), $byClass);
+        unset($weights[self::UNRECOGNIZED]);
         arsort($weights);
+        $heaviestFirst = array_keys($weights);
 
-        /** @var array<string, int> $widened */
-        $widened = [];
+        // Each collapse makes the filter shorter, so the smallest number of them that fits is found by halving.
+        $tooFew = 0;
+        $enough = count($heaviestFirst);
 
-        foreach (array_keys($weights) as $class) {
-            $collapsed[$class] = true;
-            $widened[$class] = count(array_unique($byClass[$class]));
-            $argument = $render();
+        while ($enough - $tooFew > 1) {
+            $half = intdiv($tooFew + $enough, 2);
 
-            if (strlen($argument) <= $budget) {
-                break;
+            if (self::fits(self::render($byClass, array_slice($heaviestFirst, 0, $half)), $budget)) {
+                $enough = $half;
+            } else {
+                $tooFew = $half;
             }
         }
 
-        if (strlen($argument) > $budget) {
-            // Dropping the filter entirely would run the whole suite per mutant and read
-            // as a fast green, so this fails loudly instead.
-            throw new RuntimeException(sprintf(
-                'The mutation filter is %d bytes with every class collapsed to its prefix, over the %d-byte budget.',
-                strlen($argument),
-                $budget,
-            ));
-        }
+        $collapsed = array_slice($heaviestFirst, 0, $enough);
+        $argument = self::render($byClass, $collapsed);
 
-        return new self($argument, $widened);
+        return new self(
+            self::fits($argument, $budget) ? $argument : null,
+            array_map(count(...), array_intersect_key($byClass, array_flip($collapsed))),
+        );
     }
 
     /**
-     * A human-readable note for a run whose filter had to widen, or null when none did.
+     * What a run should say about its filters, or null when this one names exactly the covering tests.
      */
     public function notice(): ?string
     {
-        if ($this->widened === []) {
-            return null;
+        return match (true) {
+            $this->argument === null => 'Some mutants are covered by more test classes than one filter can name. The whole suite runs against them.',
+            $this->widened !== [] => 'Some mutants are covered by more tests than one filter can name. Whole test classes run against them.',
+            default => null,
+        };
+    }
+
+    /**
+     * @param  array<string, list<string>>  $byClass
+     * @param  list<string>  $collapsed
+     */
+    private static function render(array $byClass, array $collapsed): string
+    {
+        $isCollapsed = array_flip($collapsed);
+        $parts = [];
+
+        foreach ($byClass as $class => $tails) {
+            $parts[] = match (true) {
+                $class === self::UNRECOGNIZED => implode('|', $tails),
+                isset($isCollapsed[$class]) => $class.'::',
+                default => $class.'::(.*)('.implode('|', $tails).')',
+            };
         }
 
-        return sprintf(
-            'Mutation filter collapsed %d class(es) to a bare prefix to fit within %d bytes: %s. '.
-            'This selects a superset of the covering tests, so it cannot fabricate a kill — '.
-            'provided the ordinary suite is green before mutation starts.',
-            count($this->widened),
-            strlen($this->argument),
-            implode(', ', array_map(
-                static fn (string $class, int $count): string => $class.' (+'.$count.' tests)',
-                array_keys($this->widened),
-                array_values($this->widened),
-            )),
-        );
+        return '--filter="'.implode('|', $parts).'"';
+    }
+
+    private static function fits(string $argument, int $budget): bool
+    {
+        if (strlen($argument) > $budget) {
+            return false;
+        }
+
+        if (strlen($argument) < self::ALWAYS_COMPILES_BYTES) {
+            return true;
+        }
+
+        // PHPUnit takes the quotes around the filter as the delimiters of the pattern. The just-in-time compiler
+        // would keep several times the memory for each pattern tried here.
+        $jit = ini_set('pcre.jit', '0');
+        $compiles = @preg_match(substr($argument, strlen('--filter=')), '') !== false;
+        ini_set('pcre.jit', (string) $jit);
+
+        return $compiles;
     }
 }
