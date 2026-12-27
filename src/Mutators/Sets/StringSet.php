@@ -21,6 +21,15 @@ use Pest\Mutate\Mutators\String\UnwrapHtmlspecialchars;
 use Pest\Mutate\Mutators\String\UnwrapHtmlspecialcharsDecode;
 use Pest\Mutate\Mutators\String\UnwrapLcfirst;
 use Pest\Mutate\Mutators\String\UnwrapLtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbLcfirst;
+use Pest\Mutate\Mutators\String\UnwrapMbLtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbRtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbStrPad;
+use Pest\Mutate\Mutators\String\UnwrapMbStrtolower;
+use Pest\Mutate\Mutators\String\UnwrapMbStrtoupper;
+use Pest\Mutate\Mutators\String\UnwrapMbSubstr;
+use Pest\Mutate\Mutators\String\UnwrapMbTrim;
+use Pest\Mutate\Mutators\String\UnwrapMbUcfirst;
 use Pest\Mutate\Mutators\String\UnwrapMd5;
 use Pest\Mutate\Mutators\String\UnwrapNl2br;
 use Pest\Mutate\Mutators\String\UnwrapRtrim;
@@ -64,6 +73,15 @@ class StringSet implements MutatorSet
             UnwrapHtmlspecialcharsDecode::class,
             UnwrapLcfirst::class,
             UnwrapLtrim::class,
+            UnwrapMbLcfirst::class,
+            UnwrapMbLtrim::class,
+            UnwrapMbRtrim::class,
+            UnwrapMbStrPad::class,
+            UnwrapMbStrtolower::class,
+            UnwrapMbStrtoupper::class,
+            UnwrapMbSubstr::class,
+            UnwrapMbTrim::class,
+            UnwrapMbUcfirst::class,
             UnwrapMd5::class,
             UnwrapNl2br::class,
             UnwrapRtrim::class,

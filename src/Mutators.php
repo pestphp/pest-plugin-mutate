@@ -161,6 +161,15 @@ use Pest\Mutate\Mutators\String\UnwrapHtmlspecialchars;
 use Pest\Mutate\Mutators\String\UnwrapHtmlspecialcharsDecode;
 use Pest\Mutate\Mutators\String\UnwrapLcfirst;
 use Pest\Mutate\Mutators\String\UnwrapLtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbLcfirst;
+use Pest\Mutate\Mutators\String\UnwrapMbLtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbRtrim;
+use Pest\Mutate\Mutators\String\UnwrapMbStrPad;
+use Pest\Mutate\Mutators\String\UnwrapMbStrtolower;
+use Pest\Mutate\Mutators\String\UnwrapMbStrtoupper;
+use Pest\Mutate\Mutators\String\UnwrapMbSubstr;
+use Pest\Mutate\Mutators\String\UnwrapMbTrim;
+use Pest\Mutate\Mutators\String\UnwrapMbUcfirst;
 use Pest\Mutate\Mutators\String\UnwrapMd5;
 use Pest\Mutate\Mutators\String\UnwrapNl2br;
 use Pest\Mutate\Mutators\String\UnwrapRtrim;
@@ -519,6 +528,24 @@ class Mutators
     final public const string STRING_UNWRAP_LCFIRST = UnwrapLcfirst::class;
 
     final public const string STRING_UNWRAP_LTRIM = UnwrapLtrim::class;
+
+    final public const string STRING_UNWRAP_MB_LCFIRST = UnwrapMbLcfirst::class;
+
+    final public const string STRING_UNWRAP_MB_LTRIM = UnwrapMbLtrim::class;
+
+    final public const string STRING_UNWRAP_MB_RTRIM = UnwrapMbRtrim::class;
+
+    final public const string STRING_UNWRAP_MB_STR_PAD = UnwrapMbStrPad::class;
+
+    final public const string STRING_UNWRAP_MB_STRTOLOWER = UnwrapMbStrtolower::class;
+
+    final public const string STRING_UNWRAP_MB_STRTOUPPER = UnwrapMbStrtoupper::class;
+
+    final public const string STRING_UNWRAP_MB_SUBSTR = UnwrapMbSubstr::class;
+
+    final public const string STRING_UNWRAP_MB_TRIM = UnwrapMbTrim::class;
+
+    final public const string STRING_UNWRAP_MB_UCFIRST = UnwrapMbUcfirst::class;
 
     final public const string STRING_UNWRAP_MD5 = UnwrapMd5::class;
 
