@@ -9,6 +9,7 @@ use Pest\Mutate\Event\Facade;
 use Pest\Mutate\Plugins\Mutate;
 use Pest\Mutate\Repositories\TelemetryRepository;
 use Pest\Mutate\Support\Configuration\Configuration;
+use Pest\Mutate\Support\FilterArgument;
 use Pest\Mutate\Support\MutationTestResult;
 use Pest\Support\Container;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
@@ -17,6 +18,13 @@ use Symfony\Component\Process\Process;
 class MutationTest
 {
     private MutationTestResult $result = MutationTestResult::None;
+
+    /**
+     * The notices about widened filters this run has given, each once.
+     *
+     * @var array<string, true>
+     */
+    private static array $filterNotices = [];
 
     private ?float $start = null;
 
@@ -87,12 +95,21 @@ class MutationTest
         // remove coverage arguments from the original arguments
         $filteredArguments = array_filter($originalArguments, fn (string $argument): bool => ! str_starts_with($argument, '--coverage'));
 
+        $filter = FilterArgument::for(array_values($filters));
+        $notice = $filter->notice();
+
+        if ($notice !== null && ! isset(self::$filterNotices[$notice])) {
+            self::$filterNotices[$notice] = true;
+
+            fwrite(STDERR, $notice.PHP_EOL);
+        }
+
         // TODO: filter arguments to remove unnecessary stuff (Teamcity, Coverage, etc.)
         $process = new Process(
             command: [
                 ...$filteredArguments,
                 '--bail',
-                '--filter="'.implode('|', $filters).'"',
+                ...($filter->argument === null ? [] : [$filter->argument]),
             ],
             env: $envs,
             timeout: $this->calculateTimeout(),
