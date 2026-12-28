@@ -5,6 +5,7 @@ use Pest\Mutate\Mutation;
 use Pest\Mutate\Mutators\ControlStructures\IfNegated;
 use Pest\Mutate\Mutators\Equality\GreaterOrEqualToGreater;
 use Pest\Mutate\Mutators\Equality\SmallerToSmallerOrEqual;
+use Pest\Mutate\Mutators\Number\IncrementInteger;
 use Pest\Mutate\Support\MutationGenerator;
 use Pest\Mutate\Support\PhpParserFactory;
 use Symfony\Component\Finder\SplFileInfo;
@@ -286,3 +287,38 @@ it('ignores multiple mutators for a loop', function (): void {
     expect($mutations)
         ->toBeEmpty();
 });
+
+it('uses the function-like end line for parameter default mutations', function (string $code, int $endLine): void {
+    $mutations = ($this->generate)($code, [IncrementInteger::class]);
+
+    expect($mutations)->toHaveCount(1)
+        ->and($mutations[0]->endLine)->toBe($endLine);
+})->with([
+    'plain function' => [<<<'PHP'
+        <?php
+
+        function test(int $value = 1): int
+        {
+            return $value;
+        }
+        PHP, 6],
+    'method' => [<<<'PHP'
+        <?php
+
+        class Test
+        {
+            public function test(int $value = 1): int
+            {
+                return $value;
+            }
+        }
+        PHP, 8],
+    'closure' => [<<<'PHP'
+        <?php
+
+        $test = function (int $value = 1): int
+        {
+            return $value;
+        };
+        PHP, 6],
+]);
