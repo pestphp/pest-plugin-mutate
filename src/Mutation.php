@@ -7,8 +7,8 @@ namespace Pest\Mutate;
 use Pest\Exceptions\ShouldNotHappen;
 use Pest\Mutate\Support\PhpParserFactory;
 use PhpParser\Node;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Param;
-use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\PrettyPrinter\Standard;
 use SebastianBergmann\Diff\Differ;
 use SebastianBergmann\Diff\Output\StrictUnifiedDiffOutputBuilder;
@@ -62,9 +62,9 @@ class Mutation
 
         if (
             $originalNode->getAttribute('parent') instanceof Param &&
-            $originalNode->getAttribute('parent')->getAttribute('parent') instanceof ClassMethod
+            $originalNode->getAttribute('parent')->getAttribute('parent') instanceof FunctionLike
         ) {
-            // use the end line of the method instead if a parameter is mutated, otherwise it is not considered as covered
+            // use the end line of the function-like instead if a parameter is mutated, otherwise it is not considered as covered
             $endLine = $originalNode->getAttribute('parent')->getAttribute('parent')->getEndLine();
         }
 
