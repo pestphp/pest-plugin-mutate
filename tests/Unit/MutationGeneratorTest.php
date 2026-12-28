@@ -288,7 +288,6 @@ it('ignores multiple mutators for a loop', function (): void {
         ->toBeEmpty();
 });
 
-
 it('uses the function-like end line for parameter default mutations', function (string $code, int $endLine): void {
     $mutations = ($this->generate)($code, [IncrementInteger::class]);
 
