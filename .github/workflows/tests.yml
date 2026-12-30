@@ -34,7 +34,12 @@ jobs:
         echo "::add-matcher::${{ runner.tool_cache }}/phpunit.json"
 
     - name: Install PHP dependencies
-      run: composer update --${{ matrix.dependency-version }} --no-interaction --no-progress --ansi
+      run: |
+        # PR checkouts use a synthetic merge commit instead of the 5.x branch.
+        if [[ "$GITHUB_EVENT_NAME" == "pull_request" && "$GITHUB_BASE_REF" == "5.x" ]]; then
+          export COMPOSER_ROOT_VERSION=5.x-dev
+        fi
+        composer update --${{ matrix.dependency-version }} --no-interaction --no-progress --ansi
 
     - name: Unit Tests
-      run: composer test:unit
+      run: composer test:unit -- ${{ matrix.parallel }}
